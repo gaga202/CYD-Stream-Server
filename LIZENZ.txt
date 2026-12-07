@@ -1,5 +1,5 @@
 ﻿CYD Stream-Server – Webradio-Sender mit CYD
-Lizenzbedingungen (Vorschlag)
+Lizenzbedingungen
 
 Copyright (c) 2026 Dennis Gluth, CROFT-Works (www.gluth.mobi)
 

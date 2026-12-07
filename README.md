@@ -34,7 +34,7 @@ Gedacht als Gegenstück zum Webradio [Radio Lala](https://github.com/gaga202/Hom
 |---|---|
 | 1 | ESP32-2432S028R (CYD) |
 | 1 | microSD-Karte, FAT32 formatiert (bis 32 GB problemlos) |
-| 1 | USB-Netzteil 5 V |
+| 1 | Handelsübliches USB-Netzteil 5 V, das CYD braucht nicht viel Strom |
 
 ---
 
@@ -104,6 +104,8 @@ Kommt der CYD später nicht ins WLAN (falsches Passwort, Router aus), öffnet er
 ## Weboberfläche
 
 `http://<IP>/`, die Adresse steht unten auf dem Display.
+
+![Weboberfläche](bilder/weboberflaeche.png)
 
 - **Jetzt läuft**: Interpret, Titel, Fortschritt, Format sowie die Tasten zurück (in den ersten 3 s voriges Stück, danach Stück von vorn), Pause/Weiter, nächstes Stück und Zufall. In der Pause wird Stille gesendet, die Radios bleiben verbunden.
 - **Stream**: Adresse für das Radio, Zahl der Hörer, FTP, WLAN-Signal, Laufzeit, außerdem *Playlist neu einlesen* und *Neustart*.
