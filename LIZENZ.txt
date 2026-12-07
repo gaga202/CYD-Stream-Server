@@ -1,0 +1,38 @@
+﻿CYD Stream-Server – Webradio-Sender mit CYD
+Lizenzbedingungen (Vorschlag)
+
+Copyright (c) 2026 Dennis Gluth, CROFT-Works (www.gluth.mobi)
+
+Diese Bedingungen gelten für die Firmware, die Beschreibung und die Fotos
+des CYD Stream-Servers.
+
+1. Erlaubt (ohne Rückfrage)
+   - Nutzung für private, nicht kommerzielle Zwecke
+   - Anpassen und Verändern für den eigenen Gebrauch
+   - Kostenlose Weitergabe, wenn dieser Lizenzhinweis und die Quelle
+     (www.gluth.mobi) erhalten bleiben
+
+2. Nur mit meiner schriftlichen Zustimmung
+   - Jede kommerzielle Nutzung
+   - Einbau in Produkte, die verkauft werden
+   - Verkauf der Firmware oder fertiger Geräte
+   - Veröffentlichung in Download-Portalen oder auf anderen Websites
+   - Reverse Engineering von ausgelieferten Programmdateien
+
+3. Fremde Bestandteile
+   Die Firmware nutzt Bibliotheken anderer Autoren (u. a. lovyan03,
+   ESP32Async, Espressif). Für diese Teile gelten ausschließlich deren
+   eigene Lizenzen. Diese Bedingungen schränken die Rechte aus den
+   fremden Lizenzen nicht ein.
+
+4. Haftung
+   Die Firmware und alle Dateien werden ohne Gewähr bereitgestellt.
+   Die gesetzliche Haftung für Vorsatz, grobe Fahrlässigkeit, Schäden an
+   Leben, Körper oder Gesundheit sowie nach dem Produkthaftungsgesetz
+   bleibt unberührt.
+
+Musik: Für die Musik auf der SD-Karte ist der Nutzer selbst verantwortlich.
+Der Stream ist für das eigene Heimnetz gedacht, nicht für die Weitergabe
+ins Internet.
+
+Kontakt: siehe Impressum auf www.gluth.mobi

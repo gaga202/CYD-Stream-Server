@@ -1,0 +1,39 @@
+# CYD_StreamServer - Einstellungen
+# Diese Datei als /config.txt ins Hauptverzeichnis der SD-Karte kopieren.
+# Sie ist optional: Ohne sie (oder ohne WLAN-Eintrag) öffnet der CYD das
+# WLAN "CYD-Stream-Setup", dort lässt sich alles im Browser einstellen.
+# Zeilen mit # sind Kommentare. Format: schluessel = wert
+
+# --- WLAN (nur 2,4 GHz) ---
+ssid     = MeinWLAN
+password = MeinPasswort
+
+# --- Sender ---
+# Name auf dem Display und im Stream (icy-name)
+name        = CYD-Stream
+# Ordner mit den MP3-Dateien, Unterordner werden mit durchsucht
+music_dir   = /
+# Zufallswiedergabe beim Start (ja/nein)
+shuffle     = nein
+# Port des Streams: http://<IP>:8000/stream.mp3 (Port 80 = Weboberfläche)
+stream_port = 8000
+
+# --- Netzwerk ---
+hostname = cyd-stream
+# Feste IP-Adresse (empfohlen, damit die Adresse im Radio gleich bleibt).
+# Leer lassen = DHCP. Alternativ im Router eine feste Zuordnung einrichten.
+ip      =
+gateway =
+subnet  = 255.255.255.0
+dns     =
+
+# --- Zugang ---
+ftp_user     = cyd
+ftp_password = cyd
+# Passwort der Weboberfläche (Benutzer admin), leer = ohne Passwort
+web_password =
+
+# --- Display ---
+# Hochformat: 3 = USB-Buchse unten, 1 = USB-Buchse oben
+# Querformat: 2 = USB-Buchse links, 0 = USB-Buchse rechts
+rotation = 3

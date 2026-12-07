@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.bin binary
+*.stl binary
+*.FCStd binary
+*.pdf binary
+*.jpg binary
+*.png binary
