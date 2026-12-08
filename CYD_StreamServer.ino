@@ -50,6 +50,7 @@
 #include "StreamServer.h"
 #include "FtpServer.h"
 #include "WebUi.h"
+#include "HomeAssistant.h"
 #include "Ui.h"
 #include "Util.h"
 
@@ -80,6 +81,7 @@ const uint32_t WIFI_CONNECT_MS     = 30000;    // so lange beim Start auf das WL
 const uint32_t WIFI_RETRY_MS       = 120000;   // WLAN so lange weg: Verbindung neu anstossen
 const uint32_t PORTAL_RETRY_MS     = 300000;   // Portal 5 min unbenutzt: neu starten und WLAN erneut versuchen
 const uint32_t FTP_QUIET_MS        = 3000;     // nach FTP-Änderungen so lange Ruhe, dann Playlist neu einlesen
+const size_t   MAX_FOLDERS         = 60;       // höchstens so viele Ordner in der Auswahl (Home Assistant)
 
 
 // ============================================================================
@@ -194,6 +196,7 @@ String statusJson(const UiStatus &s)
   j += "\"shuffle\":" + String(s.shuffle ? "true" : "false") + ",";
   j += "\"ftp_user\":\"" + jsonEscape(cfg.ftpUser) + "\",";
   j += "\"ftp_active\":" + String(s.ftpActive ? "true" : "false") + ",";
+  j += "\"mqtt\":\"" + jsonEscape(HomeAssistant::stateText()) + "\",";
   j += "\"uptime\":" + String(millis() / 1000) + ",";
   j += "\"heap\":" + String(ESP.getFreeHeap()) + ",";
   j += "\"heap_block\":" + String(ESP.getMaxAllocHeap());
@@ -317,6 +320,36 @@ void rescanPlaylist()
   noFiles = !ok;
   if (noFiles) noFilesSince = millis();
   lastUi = 0;
+  refreshFolders();
+}
+
+/** Ordner mit MP3s für die Auswahl in Home Assistant (nur wenn MQTT an ist). */
+void refreshFolders()
+{
+  if (portalMode || !HomeAssistant::enabled()) return;
+  HomeAssistant::setFolders(findMusicFolders(MAX_FOLDERS));
+}
+
+/** Musikordner wechseln (aus Home Assistant): speichern, Playlist laden, mit dem ersten Stück beginnen. */
+void changeMusicDir(const String &dir)
+{
+  ServerConfig n = cfg;
+  setConfigValue(n, "music_dir", dir);
+  normalizeConfig(n);
+  if (n.musicDir == cfg.musicDir) return;
+  if (!SD.exists(n.musicDir))
+  {
+    Serial.printf("Musikordner %s gibt es nicht\n", n.musicDir.c_str());
+    return;
+  }
+  cfg = n;
+  if (!saveConfig(SD, CONFIG_PATH, cfg)) Serial.println("Musikordner: config.txt konnte nicht gespeichert werden");
+  WebUi::setConfig(configJson(cfg));
+  Serial.printf("Musikordner: %s\n", cfg.musicDir.c_str());
+  ui.message(cfg.name, "Lese " + cfg.musicDir + " ...");
+  noFiles = !source.begin(SD, cfg.musicDir, source.shuffle());
+  if (noFiles) noFilesSince = millis();
+  lastUi = 0;
 }
 
 
@@ -393,6 +426,28 @@ void handleWeb()
   }
 }
 
+/** Befehle aus Home Assistant (MQTT). Schalter setzen einen Zustand, statt umzuschalten. */
+void handleHomeAssistant()
+{
+  for (HaCmd c = HomeAssistant::takeCommand(); c != HaCmd::None; c = HomeAssistant::takeCommand())
+  {
+    switch (c)
+    {
+      case HaCmd::Play:       paused = false; break;
+      case HaCmd::Pause:      paused = true; break;
+      case HaCmd::ShuffleOn:  source.setShuffle(true); break;
+      case HaCmd::ShuffleOff: source.setShuffle(false); break;
+      case HaCmd::Prev:       if (!noFiles) { source.prev(); paused = false; } break;
+      case HaCmd::Next:       if (!noFiles) { source.next(); paused = false; } break;
+      case HaCmd::Rescan:     rescanPlaylist(); break;
+      case HaCmd::Restart:    restartAt = millis() + 500; ui.message(cfg.name, "Neustart ..."); break;
+      case HaCmd::Folder:     changeMusicDir(HomeAssistant::takeFolder()); break;
+      case HaCmd::None:       break;
+    }
+    lastUi = 0;
+  }
+}
+
 
 // ============================================================================
 //  Setup und Loop
@@ -431,18 +486,32 @@ void setup()
   if (!haveWifiConfig) Serial.println("Konfiguration: " + err);
   if (cfg.rotation != DEFAULT_ROTATION) ui.setRotation(cfg.rotation);
 
-  ui.message(cfg.name, "Lese " + cfg.musicDir + " ...");
-  noFiles = !source.begin(SD, cfg.musicDir, cfg.shuffle);
-  if (noFiles) noFilesSince = millis();
-
   if (!haveWifiConfig)     startPortal("Kein WLAN eingetragen");
   else if (!connectWifi()) startPortal("Keine Verbindung: " + String(wifiReasonText(wifiReason)));
 
-  server.begin(cfg.streamPort, cfg.name);
-  ftp.begin(SD, cfg.ftpUser, cfg.ftpPassword);
+  // Playlist nur im Normalbetrieb (im Portal wird nicht gestreamt, der Speicher fehlt sonst)
+  if (!portalMode)
+  {
+    ui.message(cfg.name, "Lese " + cfg.musicDir + " ...");
+    noFiles = !source.begin(SD, cfg.musicDir, cfg.shuffle);
+    if (noFiles) noFilesSince = millis();
+  }
+
+  // Stream und FTP nur im Normalbetrieb: im Portal braucht das WLAN (Access
+  // Point + Suche) den Speicher selbst, sonst lädt die Einstellungsseite nicht
+  if (!portalMode)
+  {
+    server.begin(cfg.streamPort, cfg.name);
+    ftp.begin(SD, cfg.ftpUser, cfg.ftpPassword);
+  }
   WebUi::setConfig(configJson(cfg));
   WebUi::setStatus(statusJson(currentStatus()));
   WebUi::begin(portalMode, cfg.webPassword);
+  if (!portalMode)
+  {
+    HomeAssistant::begin(cfg);
+    refreshFolders();
+  }
 
   if (!portalMode && MDNS.begin(cfg.hostname.c_str()))
   {
@@ -476,11 +545,13 @@ void loop()
   }
 
   server.loop();
-  pumpAudio();
+  if (!portalMode) pumpAudio();
   server.loop();          // frische Daten gleich verteilen
-  ftp.loop();
+  if (!portalMode) ftp.loop();
   WebUi::loop();
   handleWeb();
+  HomeAssistant::loop();
+  handleHomeAssistant();
 
   // Stückwechsel: Titel für die ICY-Metadaten
   if (source.trackVersion() != shownTrack)
@@ -493,7 +564,7 @@ void loop()
   if (ftp.takeChanged(FTP_QUIET_MS)) rescanPlaylist();
 
   // keine Dateien: regelmässig neu einlesen (z.B. nachdem die Karte gesteckt wurde)
-  if (noFiles && !ftp.active() && millis() - noFilesSince > RESCAN_INTERVAL_MS)
+  if (!portalMode && noFiles && !ftp.active() && millis() - noFilesSince > RESCAN_INTERVAL_MS)
   {
     noFilesSince = millis();
     if (mountSd() && source.begin(SD, cfg.musicDir, source.shuffle())) noFiles = false;
@@ -560,5 +631,6 @@ void loop()
     UiStatus s = currentStatus();
     if (!portalMode && !restartAt) ui.update(s);
     WebUi::setStatus(statusJson(s));
+    if (!portalMode) HomeAssistant::update(s, WiFi.RSSI(), streamUrl(), localIp(), cfg.musicDir);
   }
 }

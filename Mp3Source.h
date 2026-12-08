@@ -44,12 +44,19 @@ bool parseMp3Header(const uint8_t *p, Mp3FrameInfo &fi);
  */
 size_t makeSilentFrame(const Mp3FrameInfo &like, uint8_t *out);
 
+/**
+ * Alle Ordner der SD-Karte (bis 4 Ebenen tief), in denen oder unter denen
+ * MP3-Dateien liegen, sortiert. Erster Eintrag ist immer "/" (alles).
+ * Höchstens maxCount Einträge.
+ */
+std::vector<String> findMusicFolders(size_t maxCount);
+
 
 class Mp3Source
 {
 public:
   static const size_t MAX_FRAME = 1448;   // grösster Layer-III-Frame: 1441 Bytes
-  static const size_t MAX_FILES = 1500;   // Obergrenze der Playlist (RAM)
+  static const size_t MAX_FILES = 3000;   // Obergrenze der Playlist (4 Byte RAM je Stück)
 
   enum class Result { Frame, Busy, NoFiles };
 
@@ -78,8 +85,8 @@ public:
   bool shuffle() const { return _shuffle; }
 
   // Anzeige
-  size_t        count() const      { return _files.size(); }
-  size_t        position() const   { return _files.empty() ? 0 : _cur + 1; }
+  size_t        count() const      { return _offsets.size(); }
+  size_t        position() const   { return _offsets.empty() ? 0 : _cur + 1; }
   const String &artist() const     { return _artist; }
   const String &title() const      { return _title; }
   String        icyTitle() const;  // "Interpret - Titel"
@@ -88,7 +95,9 @@ public:
   uint32_t      trackVersion() const { return _trackVersion; }   // ändert sich bei jedem Stückwechsel
 
 private:
-  void     scan(const String &dir, int depth);
+  bool     scanToFile(const String &dir);
+  void     scanDir(File &out, const String &dir, int depth, std::vector<uint32_t> &offsets);
+  String   pathAt(size_t idx) const;
   void     buildOrder();
   bool     openTrack(size_t orderPos);
   void     closeTrack();
@@ -99,8 +108,12 @@ private:
   void     titleFromFileName(const String &path);
 
   fs::FS              *_fs = nullptr;
-  std::vector<String>   _files;      // Pfade, alphabetisch sortiert
-  std::vector<uint16_t> _order;      // Abspielreihenfolge (Index in _files)
+  // Die Pfade stehen in LIST_PATH auf der SD-Karte (eine Zeile je Stück), im
+  // RAM nur ihre Positionen in der Datei. 479 Pfade im RAM wären ca. 26 KB,
+  // die dem WLAN-Treiber fehlen.
+  std::vector<uint32_t> _offsets;    // Zeilenanfänge in LIST_PATH, sortiert
+  String                _curPath;    // Pfad des geöffneten Stücks
+  std::vector<uint16_t> _order;      // Abspielreihenfolge (Index in _offsets)
   size_t   _cur      = 0;            // Position in _order
   bool     _shuffle  = false;
   bool     _started  = false;

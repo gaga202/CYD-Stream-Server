@@ -135,14 +135,16 @@ static String decodeId3Text(const uint8_t *buf, size_t n)
 //  Playlist
 // ============================================================================
 
+// Die Playlist steht als Textdatei auf der Karte, eine Zeile je Pfad.
+static const char *LIST_PATH = "/.playlist.txt";
+static const char *LIST_TMP  = "/.playlist.new";
+
 bool Mp3Source::begin(fs::FS &fs, const String &dir, bool shuffle)
 {
   closeTrack();
   _fs = &fs;
-  _files.clear();
-  scan(dir, 0);
-  std::sort(_files.begin(), _files.end(),
-            [](const String &a, const String &b) { return strcasecmp(a.c_str(), b.c_str()) < 0; });
+  _curPath = "";
+  scanToFile(dir);
   _shuffle  = shuffle;
   buildOrder();
   _cur      = 0;
@@ -151,30 +153,35 @@ bool Mp3Source::begin(fs::FS &fs, const String &dir, bool shuffle)
   _badInRow = 0;
   _artist   = "";
   _title    = "";
-  Serial.printf("Playlist: %u MP3-Dateien in %s\n", (unsigned)_files.size(), dir.c_str());
-  return !_files.empty();
+  Serial.printf("Playlist: %u MP3-Dateien in %s\n", (unsigned)_offsets.size(), dir.c_str());
+  return !_offsets.empty();
 }
 
 bool Mp3Source::rescan(const String &dir)
 {
   if (!_fs) return false;
   uint32_t t0 = millis();
-  String curPath = (!_files.empty() && _cur < _order.size()) ? _files[_order[_cur]] : String();
+  String curPath = _file ? _curPath : String();
 
-  _files.clear();
-  scan(dir, 0);
-  std::sort(_files.begin(), _files.end(),
-            [](const String &a, const String &b) { return strcasecmp(a.c_str(), b.c_str()) < 0; });
+  scanToFile(dir);
   buildOrder();
   _badInRow = 0;
 
   // laufendes Stück in der neuen Liste wiederfinden; es spielt einfach weiter
   _cur = 0;
-  auto f = std::find(_files.begin(), _files.end(), curPath);
-  if (f != _files.end())
+  int found = -1;
+  if (!curPath.isEmpty())
   {
-    uint16_t idx = f - _files.begin();
-    auto o = std::find(_order.begin(), _order.end(), idx);
+    File f = _fs->open(LIST_PATH, FILE_READ);
+    for (size_t i = 0; f && i < _offsets.size(); i++)
+    {
+      String line = f.readStringUntil('\n');
+      if (line == curPath) { found = i; break; }
+    }
+  }
+  if (found >= 0)
+  {
+    auto o = std::find(_order.begin(), _order.end(), (uint16_t)found);
     if (_shuffle) { std::iter_swap(_order.begin(), o); _cur = 0; }
     else          { _cur = o - _order.begin(); }
   }
@@ -182,43 +189,93 @@ bool Mp3Source::rescan(const String &dir)
   {
     _cur = _order.empty() ? 0 : _order.size() - 1;   // gelöscht/umbenannt: danach mit dem ersten Stück weiter
   }
-  Serial.printf("Playlist neu eingelesen: %u MP3-Dateien\n", (unsigned)_files.size());
-  if (_files.empty()) closeTrack();
-  return !_files.empty();
+  Serial.printf("Playlist neu eingelesen: %u MP3-Dateien (%lu ms)\n", (unsigned)_offsets.size(), millis() - t0);
+  if (_offsets.empty()) closeTrack();
+  return !_offsets.empty();
 }
 
-void Mp3Source::scan(const String &dir, int depth)
+/** Musikordner durchsuchen und die Pfade sortiert nach LIST_PATH schreiben. */
+bool Mp3Source::scanToFile(const String &dir)
 {
-  // Direkt über opendir/readdir statt File::openNextFile(): openNextFile()
-  // öffnet jeden Eintrag als Datei und braucht dafür ein Vielfaches der Zeit.
-  // Das Einlesen blockiert die Hauptschleife und damit den Livestream.
+  std::vector<uint32_t> offsets;
+  File out = _fs->open(LIST_TMP, FILE_WRITE);
+  if (!out)
+  {
+    Serial.println("Playlist: kann /.playlist.new nicht schreiben (Karte schreibgeschützt?)");
+    _offsets.clear();
+    return false;
+  }
+  scanDir(out, dir, 0, offsets);
+  out.close();
+  _fs->remove(LIST_PATH);
+  if (!_fs->rename(LIST_TMP, LIST_PATH))
+  {
+    Serial.println("Playlist: Umbenennen fehlgeschlagen");
+    offsets.clear();
+  }
+  _offsets.swap(offsets);
+  return !_offsets.empty();
+}
+
+static bool lessNoCase(const String &a, const String &b) { return strcasecmp(a.c_str(), b.c_str()) < 0; }
+
+/**
+ * Einen Ordner einlesen: erst seine MP3-Dateien (sortiert), dann die
+ * Unterordner (sortiert). Direkt über opendir/readdir statt
+ * File::openNextFile(), das jeden Eintrag öffnet und ein Vielfaches der Zeit
+ * braucht - das Einlesen blockiert die Hauptschleife und damit den Stream.
+ * Im RAM steht dabei nur der Inhalt des gerade gelesenen Ordners.
+ */
+void Mp3Source::scanDir(File &out, const String &dir, int depth, std::vector<uint32_t> &offsets)
+{
   String base = dir.endsWith("/") ? dir : dir + "/";
   DIR *d = opendir((String(VFS_ROOT) + base).c_str());
   if (!d) return;
 
-  std::vector<String> subdirs;     // erst nach dem Schliessen von d durchsuchen
+  std::vector<String> files, subdirs;
   struct dirent *e;
-  while (_files.size() < MAX_FILES && (e = readdir(d)) != nullptr)
+  while ((e = readdir(d)) != nullptr)
   {
     const char *name = e->d_name;
-    if (name[0] == '.' || strncmp(name, "System Volume", 13) == 0) continue;   // macOS-Schattendateien, Windows-Ordner
+    if (name[0] == '.' || strncmp(name, "System Volume", 13) == 0) continue;   // versteckte Dateien, macOS-Schattendateien, Windows-Ordner
     if (e->d_type == DT_DIR)
     {
-      if (depth < 4) subdirs.push_back(base + name);
+      if (depth < 4) subdirs.push_back(name);
       continue;
     }
     size_t n = strlen(name);
-    if (n > 4 && strcasecmp(name + n - 4, ".mp3") == 0) _files.push_back(base + name);
-
+    if (n > 4 && strcasecmp(name + n - 4, ".mp3") == 0) files.push_back(name);
   }
   closedir(d);
 
-  for (auto &s : subdirs) scan(s, depth + 1);
+  std::sort(files.begin(), files.end(), lessNoCase);
+  for (auto &f : files)
+  {
+    if (offsets.size() >= MAX_FILES) return;
+    offsets.push_back(out.position());
+    out.print(base);
+    out.print(f);
+    out.print('\n');
+  }
+  files.clear();
+  files.shrink_to_fit();
+
+  std::sort(subdirs.begin(), subdirs.end(), lessNoCase);
+  for (auto &s : subdirs) scanDir(out, base + s, depth + 1, offsets);
+}
+
+/** Pfad Nummer idx aus der Playlist-Datei lesen. */
+String Mp3Source::pathAt(size_t idx) const
+{
+  if (idx >= _offsets.size()) return String();
+  File f = _fs->open(LIST_PATH, FILE_READ);
+  if (!f || !f.seek(_offsets[idx])) return String();
+  return f.readStringUntil('\n');
 }
 
 void Mp3Source::buildOrder()
 {
-  _order.resize(_files.size());
+  _order.resize(_offsets.size());
   std::iota(_order.begin(), _order.end(), 0);
   if (_shuffle)
   {
@@ -285,7 +342,8 @@ bool Mp3Source::openTrack(size_t orderPos)
 {
   closeTrack();
   _cur = orderPos;
-  const String &path = _files[_order[_cur]];
+  _curPath = pathAt(_order[_cur]);
+  const String &path = _curPath;
 
   _artist = "";
   _title  = "";
@@ -506,7 +564,7 @@ bool Mp3Source::checkInfoFrame(const uint8_t *p, const Mp3FrameInfo &f)
 
 Mp3Source::Result Mp3Source::nextFrame(uint8_t *out, Mp3FrameInfo &fi)
 {
-  if (_files.empty()) return Result::NoFiles;
+  if (_offsets.empty()) return Result::NoFiles;
 
   // Bedienung ausführen
   if (_request != 0)
@@ -524,7 +582,7 @@ Mp3Source::Result Mp3Source::nextFrame(uint8_t *out, Mp3FrameInfo &fi)
   {
     if (!_file)
     {
-      if (_badInRow > _files.size())               // jede Datei einmal probiert, keine spielbar
+      if (_badInRow > _offsets.size())               // jede Datei einmal probiert, keine spielbar
       {
         _badInRow = 0;
         return Result::NoFiles;
@@ -595,4 +653,51 @@ Mp3Source::Result Mp3Source::nextFrame(uint8_t *out, Mp3FrameInfo &fi)
     _bufPos++;
     if (++scanned > 16384) return Result::Busy;     // loop() nicht zu lange blockieren
   }
+}
+
+
+// ============================================================================
+//  Ordner mit MP3-Dateien (Auswahl des Musikordners, z.B. in Home Assistant)
+// ============================================================================
+
+/** Zählt die MP3s in dir und darunter; Ordner mit MP3s kommen nach out. */
+static size_t collectFolders(const String &dir, int depth, std::vector<String> &out, size_t maxCount)
+{
+  String base = dir.endsWith("/") ? dir : dir + "/";
+  DIR *d = opendir((String(VFS_ROOT) + base).c_str());
+  if (!d) return 0;
+
+  size_t mp3 = 0;
+  std::vector<String> subdirs;
+  struct dirent *e;
+  while ((e = readdir(d)) != nullptr)
+  {
+    const char *name = e->d_name;
+    if (name[0] == '.' || strncmp(name, "System Volume", 13) == 0) continue;
+    if (e->d_type == DT_DIR)
+    {
+      if (depth < 4) subdirs.push_back(name);
+      continue;
+    }
+    size_t n = strlen(name);
+    if (n > 4 && strcasecmp(name + n - 4, ".mp3") == 0) mp3++;
+  }
+  closedir(d);
+
+  size_t slot = out.size();
+  if (depth > 0 && out.size() < maxCount) out.push_back(base.substring(0, base.length() - 1));   // vorläufig, ohne "/" am Ende
+  bool added = out.size() > slot;
+
+  for (auto &s : subdirs) mp3 += collectFolders(base + s, depth + 1, out, maxCount);
+  if (added && mp3 == 0) out.erase(out.begin() + slot);   // keine MP3s hier oder darunter
+  return mp3;
+}
+
+std::vector<String> findMusicFolders(size_t maxCount)
+{
+  std::vector<String> out;
+  out.push_back("/");
+  collectFolders("/", 0, out, maxCount);
+  std::sort(out.begin() + 1, out.end(), lessNoCase);
+  return out;
 }

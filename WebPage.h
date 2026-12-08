@@ -46,6 +46,9 @@ input,select{width:100%;padding:9px 10px;border-radius:7px;border:1px solid var(
 .ok{color:var(--ok)}.bad{color:var(--bad)}
 .hidden{display:none}
 details summary{cursor:pointer;color:var(--dim);margin-top:12px}
+.nets{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.nets button{display:flex;justify-content:space-between;text-align:left;padding:9px 12px;font-size:15px}
+.nets span{color:var(--dim);font-size:13px}
 </style></head><body>
 <header><h1 id="hname">CYD-Stream</h1><span id="hinfo"></span></header>
 <main>
@@ -79,6 +82,7 @@ details summary{cursor:pointer;color:var(--dim);margin-top:12px}
     <tr><td>Hörer</td><td id="listeners">0</td></tr>
     <tr><td>FTP</td><td id="ftp"></td></tr>
     <tr><td>WLAN</td><td id="wifi"></td></tr>
+    <tr><td>MQTT</td><td id="mqtt"></td></tr>
     <tr><td>Laufzeit</td><td id="uptime"></td></tr>
   </table>
   <div class="ctrl">
@@ -92,10 +96,10 @@ details summary{cursor:pointer;color:var(--dim);margin-top:12px}
 
   <label>WLAN (nur 2,4 GHz)</label>
   <div class="row">
-    <input name="ssid" id="ssid" list="nets" autocomplete="off" required>
+    <input name="ssid" id="ssid" autocomplete="off" required>
     <button type="button" style="flex:0 0 auto" onclick="scan()">Suchen</button>
   </div>
-  <datalist id="nets"></datalist>
+  <div id="nets" class="nets"></div>
   <div class="hint" id="scanmsg"></div>
   <label>WLAN-Passwort</label>
   <input name="password" id="password" type="password" autocomplete="new-password">
@@ -139,6 +143,20 @@ details summary{cursor:pointer;color:var(--dim);margin-top:12px}
     <label>Passwort der Weboberfläche (Benutzer: admin)</label>
     <input name="web_password" id="web_password" type="password" autocomplete="new-password" placeholder="unverändert">
     <label class="check"><input type="checkbox" id="web_clear"> Passwortschutz der Weboberfläche entfernen</label>
+  </details>
+
+  <details>
+    <summary>MQTT / Home Assistant</summary>
+    <div class="row">
+      <div style="flex:3"><label>Broker (leer = aus)</label><input name="mqtt_host" id="mqtt_host" placeholder="192.168.178.10 oder homeassistant.local"></div>
+      <div style="flex:1"><label>Port</label><input name="mqtt_port" id="mqtt_port" type="number" min="1" max="65535"></div>
+    </div>
+    <div class="row">
+      <div><label>Benutzer</label><input name="mqtt_user" id="mqtt_user" autocomplete="off"></div>
+      <div><label>Passwort</label><input name="mqtt_password" id="mqtt_password" type="password" autocomplete="new-password" placeholder="unverändert"></div>
+    </div>
+    <label>Topic (leer = Hostname)</label><input name="mqtt_topic" id="mqtt_topic">
+    <div class="hint">Home Assistant findet den CYD automatisch (MQTT-Integration, Discovery).</div>
   </details>
   </div>
 
@@ -197,11 +215,12 @@ async function status(){
     $('listeners').textContent=s.listeners;
     $('ftp').textContent='ftp://'+s.ip+'  Benutzer '+s.ftp_user+(s.ftp_active?'  (verbunden)':'');
     $('wifi').textContent=s.ssid+'  ('+s.rssi+' dBm)';
+    $('mqtt').textContent=s.mqtt||'aus';
     $('uptime').textContent=dur(s.uptime);
     return true;
   }catch(e){$('hinfo').textContent='keine Verbindung';return false;}
 }
-function esc(t){const d=document.createElement('div');d.textContent=t;return d.innerHTML;}
+function esc(t){const d=document.createElement('div');d.textContent=t;return d.innerHTML.replace(/"/g,'&quot;');}
 
 async function cmd(c){
   await fetch('/api/cmd',{method:'POST',body:new URLSearchParams({c})});
@@ -210,7 +229,7 @@ async function cmd(c){
 
 async function loadCfg(){
   const c=await getJson('/api/config');
-  for(const k of ['ssid','name','music_dir','stream_port','hostname','ip','gateway','subnet','dns','ftp_user'])
+  for(const k of ['ssid','name','music_dir','stream_port','hostname','ip','gateway','subnet','dns','ftp_user','mqtt_host','mqtt_port','mqtt_user','mqtt_topic'])
     if($(k)) $(k).value=c[k]??'';
   $('rotation').value=c.rotation; $('shuffle').checked=c.shuffle;
   $('password').placeholder=c.password_set?'unverändert':'';
@@ -223,8 +242,9 @@ async function scan(){
   for(let i=0;i<20;i++){
     let r; try{ r=await getJson('/api/scan'); }catch(e){ r={scanning:true}; }
     if(!r.scanning){
-      $('nets').innerHTML=r.networks.map(n=>'<option value="'+esc(n.ssid)+'">'+n.rssi+' dBm</option>').join('');
-      $('scanmsg').textContent=r.networks.length+' WLANs gefunden - ins Feld tippen oder klicken zum Auswählen.';
+      $('nets').innerHTML=r.networks.map(n=>'<button type="button" data-ssid="'+esc(n.ssid)+'">'+esc(n.ssid)+'<span>'+n.rssi+' dBm</span></button>').join('');
+      for(const b of $('nets').children) b.onclick=()=>{$('ssid').value=b.dataset.ssid;$('password').focus();};
+      $('scanmsg').textContent=r.networks.length?r.networks.length+' WLANs gefunden - antippen zum Übernehmen.':'Keine WLANs gefunden.';
       return;
     }
     await new Promise(ok=>setTimeout(ok,1000));
@@ -236,7 +256,7 @@ async function save(ev){
   ev.preventDefault();
   const f=new FormData($('cfg')), p=new URLSearchParams();
   for(const [k,v] of f){
-    if(['password','ftp_password','web_password'].includes(k) && v==='') continue;   // leer = unverändert
+    if(['password','ftp_password','web_password','mqtt_password'].includes(k) && v==='') continue;   // leer = unverändert
     if(portal && !['ssid','password'].includes(k)) continue;
     p.append(k,v);
   }

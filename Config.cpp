@@ -27,6 +27,11 @@ bool setConfigValue(ServerConfig &cfg, String key, String val)
   else if (key == "ftp_user")                                cfg.ftpUser     = val;
   else if (key == "ftp_password")                            cfg.ftpPassword = val;
   else if (key == "web_password")                            cfg.webPassword = val;
+  else if (key == "mqtt_host" || key == "mqtt_broker")       cfg.mqttHost     = val;
+  else if (key == "mqtt_port")                               cfg.mqttPort     = (uint16_t)val.toInt();
+  else if (key == "mqtt_user")                               cfg.mqttUser     = val;
+  else if (key == "mqtt_password")                           cfg.mqttPassword = val;
+  else if (key == "mqtt_topic")                              cfg.mqttTopic    = val;
   else return false;
   return true;
 }
@@ -41,6 +46,8 @@ void normalizeConfig(ServerConfig &cfg)
   while (cfg.musicDir.length() > 1 && cfg.musicDir.endsWith("/"))
     cfg.musicDir.remove(cfg.musicDir.length() - 1);
   if (cfg.ftpUser.isEmpty()) cfg.ftpUser = "cyd";
+  if (cfg.mqttPort == 0) cfg.mqttPort = 1883;
+  while (cfg.mqttTopic.endsWith("/")) cfg.mqttTopic.remove(cfg.mqttTopic.length() - 1);
 }
 
 bool loadConfig(fs::FS &fs, const char *path, ServerConfig &cfg, String &err)
@@ -104,6 +111,12 @@ bool saveConfig(fs::FS &fs, const char *path, const ServerConfig &cfg)
   f.printf("ftp_password = %s\n", cfg.ftpPassword.c_str());
   f.print("# Passwort der Weboberfläche (Benutzer admin), leer = ohne Passwort\n");
   f.printf("web_password = %s\n\n", cfg.webPassword.c_str());
+  f.print("# --- MQTT / Home Assistant (mqtt_host leer = aus, mqtt_topic leer = Hostname) ---\n");
+  f.printf("mqtt_host     = %s\n", cfg.mqttHost.c_str());
+  f.printf("mqtt_port     = %u\n", cfg.mqttPort);
+  f.printf("mqtt_user     = %s\n", cfg.mqttUser.c_str());
+  f.printf("mqtt_password = %s\n", cfg.mqttPassword.c_str());
+  f.printf("mqtt_topic    = %s\n\n", cfg.mqttTopic.c_str());
   f.print("# --- Display: 3 = hoch/USB unten, 1 = hoch/USB oben, 2 = quer/USB links, 0 = quer/USB rechts ---\n");
   f.printf("rotation = %u\n", cfg.rotation);
   f.close();
@@ -129,7 +142,12 @@ String configJson(const ServerConfig &cfg)
   j += "\"dns\":\"" + jsonEscape(cfg.dns) + "\",";
   j += "\"ftp_user\":\"" + jsonEscape(cfg.ftpUser) + "\",";
   j += "\"ftp_password_set\":" + String(cfg.ftpPassword.isEmpty() ? "false" : "true") + ",";
-  j += "\"web_password_set\":" + String(cfg.webPassword.isEmpty() ? "false" : "true");
+  j += "\"web_password_set\":" + String(cfg.webPassword.isEmpty() ? "false" : "true") + ",";
+  j += "\"mqtt_host\":\"" + jsonEscape(cfg.mqttHost) + "\",";
+  j += "\"mqtt_port\":" + String(cfg.mqttPort) + ",";
+  j += "\"mqtt_user\":\"" + jsonEscape(cfg.mqttUser) + "\",";
+  j += "\"mqtt_password_set\":" + String(cfg.mqttPassword.isEmpty() ? "false" : "true") + ",";
+  j += "\"mqtt_topic\":\"" + jsonEscape(cfg.mqttTopic) + "\"";
   j += "}";
   return j;
 }

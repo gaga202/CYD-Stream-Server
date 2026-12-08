@@ -33,6 +33,13 @@ ftp_password = cyd
 # Passwort der Weboberfläche (Benutzer admin), leer = ohne Passwort
 web_password =
 
+# --- MQTT / Home Assistant (mqtt_host leer = aus, mqtt_topic leer = Hostname) ---
+mqtt_host     =
+mqtt_port     = 1883
+mqtt_user     =
+mqtt_password =
+mqtt_topic    =
+
 # --- Display ---
 # Hochformat: 3 = USB-Buchse unten, 1 = USB-Buchse oben
 # Querformat: 2 = USB-Buchse links, 0 = USB-Buchse rechts

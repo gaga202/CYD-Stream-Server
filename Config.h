@@ -30,6 +30,11 @@ struct ServerConfig
   String   ftpUser     = "cyd";        // FTP-Zugang
   String   ftpPassword = "cyd";
   String   webPassword;                // optional: Passwort der Weboberfläche (Benutzer "admin")
+  String   mqttHost;                   // MQTT-Broker (IP oder Name), leer = MQTT aus
+  uint16_t mqttPort    = 1883;
+  String   mqttUser;
+  String   mqttPassword;
+  String   mqttTopic;                  // eigener Topic, leer = Hostname
 };
 
 /** Datei lesen. false + Meldung in err, wenn sie fehlt oder ssid leer ist (cfg hat dann Standardwerte). */
