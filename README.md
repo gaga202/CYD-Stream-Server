@@ -109,7 +109,7 @@ Kommt der CYD später nicht ins WLAN (falsches Passwort, Router aus), öffnet er
 ![Weboberfläche](bilder/weboberflaeche.png)
 
 - **Jetzt läuft**: Interpret, Titel, Fortschritt, Format sowie die Tasten zurück (in den ersten 3 s voriges Stück, danach Stück von vorn), Pause/Weiter, nächstes Stück und Zufall. In der Pause wird Stille gesendet, die Radios bleiben verbunden.
-- **Stream**: Adresse für das Radio, Zahl der Hörer, FTP, WLAN-Signal, Laufzeit, außerdem *Playlist neu einlesen* und *Neustart*.
+- **Stream**: Adresse für das Radio, Zahl der Hörer, FTP, WLAN-Signal, MQTT-Verbindung, Laufzeit, außerdem *Playlist neu einlesen* und *Neustart*.
 - **Einstellungen**: WLAN (mit Suche), Sendername, Musikordner, Stream-Port, Zufall beim Start, Display-Ausrichtung, feste IP, FTP-Zugang und Passwort der Weboberfläche. *Speichern* schreibt `config.txt` neu und startet den CYD neu. Leere Passwortfelder bedeuten „unverändert“.
 
 Mit einem **Passwort der Weboberfläche** fragt der Browser nach Benutzer `admin` und diesem Passwort. Im Einrichtungsportal gibt es keinen Passwortschutz, es ist ja nur in der Nähe des CYD erreichbar.
